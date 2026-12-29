@@ -17,7 +17,6 @@ in
     database.type = "sqlite3";
     settings = {
       server = {
-        DOMAIN = domain;
         ROOT_URL = "http://${domain}:3000/";
         HTTP_PORT = 3000;
         SSH_DOMAIN = domain;

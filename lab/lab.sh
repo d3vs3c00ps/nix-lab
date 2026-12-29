@@ -14,8 +14,7 @@ SSHDIR=$ROOT/secrets/ssh
 # LAB_KEY points at an existing key and skips key generation.
 KEY=${LAB_KEY:-$SSHDIR/id_nix_lab}
 SECRETS=${LAB_SECRETS:-$ROOT/secrets}  # gitignored, except woodpecker.yaml
-# shortcut: tag not pinned to a digest, pin it (docker image inspect) before publishing.
-IMAGE=${LAB_NIX_IMAGE:-nixos/nix}
+IMAGE=${LAB_NIX_IMAGE:-nixos/nix:2.35.6}
 # Guests on vfkit's plain NAT cannot reach each other; vmnet-helper puts them on one
 # shared vmnet network (brew tap nirs/vmnet-helper; no root on macOS 26+).
 VMNET_RUN=${VMNET_RUN:-/opt/homebrew/opt/vmnet-helper/libexec/vmnet-run}

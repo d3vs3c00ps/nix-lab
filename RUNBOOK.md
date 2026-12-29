@@ -245,7 +245,7 @@ kept. The server needs no compiler and no copy of the repository.
 Needs Nix, so run it in the container (not re-tested on vfkit):
 
 ```bash
-docker run --rm -v "$PWD":/w -w /w nixos/nix \
+docker run --rm -v "$PWD":/w -w /w nixos/nix:2.35.6 \
   nix --extra-experimental-features 'nix-command flakes' flake update
 ```
 

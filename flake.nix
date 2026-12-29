@@ -2,7 +2,10 @@
   description = "NixOS home lab on a Mac (vfkit)";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    # shortcut: only for Kubernetes 1.36 (modules/k8s.nix). No stable Cilium supports
+    # 1.37, the version in 26.11. Drop this input with Cilium 1.21.
+    nixpkgs-k8s.url = "github:NixOS/nixpkgs/nixos-26.05";
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
