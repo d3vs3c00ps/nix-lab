@@ -25,8 +25,13 @@ tools run in a `nixos/nix` container on the Mac, with a named volume
 | k8s-01 | 192.168.64.20 | 52:54:00:00:00:20 | 2 / 4 GB / 20 GB | Kubernetes control plane |
 | k8s-02 | 192.168.64.21 | 52:54:00:00:00:21 | 2 / 4 GB / 20 GB | Kubernetes worker |
 | k8s-03 | 192.168.64.22 | 52:54:00:00:00:22 | 2 / 4 GB / 20 GB | Kubernetes worker |
+| workstation | 192.168.64.30 | 52:54:00:00:00:30 | 4 / 8 GB / 40 GB | GNOME desktop, user `lab` (password `lab`, autologin) |
 
-All five need about 16 GB of RAM.
+The five servers need about 16 GB of RAM; the workstation needs 8 GB more. `up` and
+`smoke` with no host name skip it (`EXTRA_HOSTS` in `lab.sh`). Disks are sparse
+files: they use only what the guest writes. `lab.sh` gives hosts with `gui` in
+`spec()` a vfkit window (virtio-gpu, keyboard, mouse). No KVM inside the
+workstation: Apple allows nested virtualization only on M3 or newer.
 Network: one vmnet network, `192.168.64.0/24`. The Mac and gateway is `.1`. DHCP
 leases start at `.2`. The servers have static IPs and fixed MACs. The disk is
 `/dev/vda` (virtio). `modules/server.nix` matches the NIC by type in
@@ -206,7 +211,7 @@ repository.
 ```bash
 git add -A                 # new files must be added, or the flake ignores them
 git commit -m "feat(gitea): ..."
-git push gitea main        # Woodpecker runs 'nix flake check' and builds the five lab hosts
+git push gitea main        # Woodpecker runs 'nix flake check' and builds the five servers
 ./lab/lab.sh deploy gitea  # apply to a running host
 ```
 
@@ -243,7 +248,8 @@ with an update.
 Woodpecker server and one agent on the same VM. The agent uses the **local**
 backend: pipeline steps are shell commands on that host, so they call `nix`
 directly. Login goes through Gitea (OAuth). `.woodpecker.yaml` runs
-`nix flake check` and builds the five lab hosts.
+`nix flake check` and builds the five servers. The workstation is evaluated only:
+its desktop is too big for this VM.
 
 Secrets (OAuth client, agent secret) are in `secrets/woodpecker.yaml`, encrypted
 with **sops-nix**. The host decrypts them at boot with its SSH host key, into

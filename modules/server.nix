@@ -1,5 +1,5 @@
 # Base for every headless lab server: static IP, key-only root SSH for
-# deployment from the Mac, public DNS, no desktop.
+# deployment from the Mac, public DNS. No desktop (hosts/workstation adds one).
 { config, lib, ... }:
 let
   cfg = config.lab.server;

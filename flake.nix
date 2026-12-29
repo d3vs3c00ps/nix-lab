@@ -41,6 +41,7 @@
         k8s-01 = mkHost "k8s-01";
         k8s-02 = mkHost "k8s-02";
         k8s-03 = mkHost "k8s-03";
+        workstation = mkHost "workstation";
 
         # Boot medium only: not installed, so it skips the common modules.
         installer = nixpkgs.lib.nixosSystem {

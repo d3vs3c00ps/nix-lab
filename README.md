@@ -14,9 +14,11 @@ every machine. Scripts in `lab/` create, install and update the VMs.
 | woodpecker | 192.168.64.11 | CI |
 | k8s-01 | 192.168.64.20 | Kubernetes control plane |
 | k8s-02, k8s-03 | 192.168.64.21-22 | Kubernetes workers |
+| workstation | 192.168.64.30 | GNOME desktop for tests, opens a vfkit window |
 
 Network `192.168.64.0/24`: the Mac and gateway is `.1`, DHCP starts at `.2`.
-All five VMs need about 16 GB of RAM.
+The five servers need about 16 GB of RAM; the workstation needs 8 GB more, so
+`lab.sh up` installs it only when you name it.
 
 ## Prerequisites
 

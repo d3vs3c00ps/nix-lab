@@ -9,5 +9,6 @@
     "192.168.64.20" = [ "k8s-01" "k8s-01.lab.home.arpa" ];
     "192.168.64.21" = [ "k8s-02" "k8s-02.lab.home.arpa" ];
     "192.168.64.22" = [ "k8s-03" "k8s-03.lab.home.arpa" ];
+    "192.168.64.30" = [ "workstation" "workstation.lab.home.arpa" ];
   };
 }

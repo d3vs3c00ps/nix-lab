@@ -20,8 +20,10 @@ IMAGE=${LAB_NIX_IMAGE:-nixos/nix}
 # shared vmnet network (brew tap nirs/vmnet-helper; no root on macOS 26+).
 VMNET_RUN=${VMNET_RUN:-/opt/homebrew/opt/vmnet-helper/libexec/vmnet-run}
 HOSTS="gitea woodpecker k8s-01 k8s-02 k8s-03"
+# Only started by name: `up` and `smoke` with no host skip them.
+EXTRA_HOSTS="workstation"
 
-# host -> "mac-suffix ip cpus memMiB diskGiB"; suffix and IP match modules/lab-hosts.nix.
+# host -> "mac-suffix ip cpus memMiB diskGiB [gui]"; suffix and IP match modules/lab-hosts.nix.
 spec() {
   case $1 in
     gitea)      echo "10 192.168.64.10 2 2048 20" ;;
@@ -29,6 +31,7 @@ spec() {
     k8s-01)     echo "20 192.168.64.20 2 4096 20" ;;
     k8s-02)     echo "21 192.168.64.21 2 4096 20" ;;
     k8s-03)     echo "22 192.168.64.22 2 4096 20" ;;
+    workstation) echo "30 192.168.64.30 4 8192 40 gui" ;;
     *) echo "unknown host: $1" >&2; exit 1 ;;
   esac
 }
@@ -69,7 +72,7 @@ ensure_secrets() {
   # Nix reads only tracked files, so the public key lives in keys/ and the ISO and
   # hosts trust it from there.
   cmp -s "$KEY.pub" "$ROOT/keys/id_nix_lab.pub" || cp "$KEY.pub" "$ROOT/keys/id_nix_lab.pub"
-  { for h in $HOSTS; do
+  { for h in $HOSTS $EXTRA_HOSTS; do
       printf 'Host %s\n  HostName %s\n  User root\n' "$h" "$(field "$h" 2)"
     done
     printf 'Host *\n  IdentityFile %s\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n' "$KEY"
@@ -90,9 +93,12 @@ cmd_start() {
   [ -f "$d/disk.raw" ] || truncate -s "$(field "$h" 5)G" "$d/disk.raw"
   local iso=()
   [ "$boot" = iso ] && iso=(--device "usb-mass-storage,path=$ROOT/lab/lab.iso,readonly")
+  local gui=()
+  [ "$(field "$h" 6)" = gui ] && gui=(--gui --device "virtio-gpu,width=1920,height=1080"
+    --device "virtio-input,keyboard" --device "virtio-input,pointing")
   nohup "$VMNET_RUN" -- vfkit --cpus "$(field "$h" 3)" --memory "$(field "$h" 4)" \
     --bootloader "efi,variable-store=$d/efi,create" \
-    ${iso[@]+"${iso[@]}"} \
+    ${iso[@]+"${iso[@]}"} ${gui[@]+"${gui[@]}"} \
     --device "virtio-blk,path=$d/disk.raw" \
     --device "virtio-net,fd=4,mac=$(mac "$h")" \
     --device "virtio-serial,logFilePath=$d/console.log" >"$d/vfkit.log" 2>&1 &
@@ -194,7 +200,7 @@ cmd_smoke() {
     chk "$h: hostname"    test "$(sshh "$ip" hostname)" = "$h"
     chk "$h: systemd ok"  sshh "$ip" 'systemctl is-system-running --wait | grep -qx running'
     chk "$h: dns"         sshh "$ip" 'getent hosts cache.nixos.org'
-    for other in $HOSTS; do
+    for other in $HOSTS $EXTRA_HOSTS; do
       [ "$other" = "$h" ] || ! running "$other" || chk "$h -> $other: ping" sshh "$ip" "ping -c1 -W2 $(field "$other" 2)"
     done
   done
