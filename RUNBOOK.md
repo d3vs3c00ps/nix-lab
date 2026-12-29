@@ -32,6 +32,15 @@ The five servers need about 16 GB of RAM; the workstation needs 8 GB more. `up` 
 files: they use only what the guest writes. `lab.sh` gives hosts with `gui` in
 `spec()` a vfkit window (virtio-gpu, keyboard, mouse). No KVM inside the
 workstation: Apple allows nested virtualization only on M3 or newer.
+
+VM disks can live on an external APFS drive. Make `lab/state` a link before the
+first install; when the drive is unplugged, `lab.sh` stops with an error:
+
+```bash
+mkdir -p /Volumes/<drive>/nix-lab/state
+ln -s /Volumes/<drive>/nix-lab/state lab/state
+```
+
 Network: one vmnet network, `192.168.64.0/24`. The Mac and gateway is `.1`. DHCP
 leases start at `.2`. The servers have static IPs and fixed MACs. The disk is
 `/dev/vda` (virtio). `modules/server.nix` matches the NIC by type in
