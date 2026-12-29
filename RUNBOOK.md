@@ -156,6 +156,7 @@ It contains: NixOS minimal installer, aarch64, flakes on, sshd on, root login
 ```bash
 ./lab/lab.sh up gitea                 # install and start; several: up k8s-01 k8s-02 k8s-03
 ./lab/lab.sh install [--force] <host> # one host
+./lab/lab.sh installer [--force] <host> # only an empty VM on the ISO, for nixos-anywhere by hand
 ```
 
 - `up` and `install` **never touch a host that already has a `lab/state/<host>`

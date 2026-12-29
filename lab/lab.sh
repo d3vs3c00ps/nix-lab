@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Lab on Apple Virtualization (vfkit), driven from the Mac. Needs: vfkit, docker.
 # Usage: lab.sh [--regen-secrets] iso | up [host...] | install [--force] <host>
+#        | installer [--force] <host>
 #        | deploy <host> | start <host> | stop <host> | ip <host> | ssh <host> [cmd] | smoke [host...]
 #        | snapshot <host> [name] | restore <host> [name] | kubeconfig | destroy <host>
-# `up` and `install` never touch a host that already has a lab/state/<host> folder;
-# `install --force` erases it. --regen-secrets works with iso, up and install only.
+# `installer` boots an empty VM on the lab ISO, ready for nixos-anywhere, and prints its
+# address; `install` does the rest too. `up`, `install` and `installer` never touch a host
+# that already has a lab/state/<host> folder; --force erases it.
+# --regen-secrets works with iso, up and install only.
 # Bash 3.2 compatible (macOS default).
 set -euo pipefail
 
@@ -123,12 +126,12 @@ cmd_stop() {
   rm -f "$(pidfile "$h")"
 }
 
-cmd_install() { # erases the host's virtual disk, never a real one
+cmd_installer() { # erases the host's virtual disk, never a real one
   local force=0
   [ "${1:-}" = --force ] && { force=1; shift; }
   local h=$1 ip
   if [ -d "$STATE/$h" ] && [ "$force" = 0 ]; then
-    echo "$h already has a VM. Use: lab.sh install --force $h (erases it)" >&2; exit 1
+    echo "$h already has a VM. Add --force to erase it" >&2; exit 1
   fi
   cmd_iso
   cmd_stop "$h"; rm -rf "${STATE:?}/$h"
@@ -137,6 +140,13 @@ cmd_install() { # erases the host's virtual disk, never a real one
   for _ in $(seq 1 60); do ip=$(lease_ip "$h"); [ -n "$ip" ] && break; sleep 2; done
   [ -n "${ip:-}" ] || { echo "no DHCP lease for $h" >&2; exit 1; }
   wait_ssh "$ip"
+  echo "$h runs the installer at $ip"
+}
+
+cmd_install() {
+  local h=${!#} ip
+  cmd_installer "$@"
+  ip=$(lease_ip "$h")
   local extra="" mnt=()
   # Pre-generated host key (sops decrypts with it at first boot), only if you made one.
   if [ -d "$SECRETS/$h" ]; then extra="--extra-files /secrets --chown /etc/ssh 0:0"; mnt=(-v "$SECRETS/$h":/secrets:ro); fi
@@ -250,10 +260,10 @@ c=${1:-}; shift || true
 if [ "$REGEN" = 1 ]; then
   case $c in iso|up|install) ;; *) echo "--regen-secrets works with iso, up and install only" >&2; exit 1 ;; esac
 fi
-case $c in iso|up|install|start|stop|ssh|destroy|smoke|deploy|kubeconfig|snapshot|restore) ensure_secrets ;; esac
+case $c in iso|up|install|installer|start|stop|ssh|destroy|smoke|deploy|kubeconfig|snapshot|restore) ensure_secrets ;; esac
 case $c in
   iso) cmd_iso ;;
-  install|start|stop|ssh|destroy|up|smoke|deploy|kubeconfig|snapshot|restore) cmd_"$c" "$@" ;;
+  install|installer|start|stop|ssh|destroy|up|smoke|deploy|kubeconfig|snapshot|restore) cmd_"$c" "$@" ;;
   ip) field "$1" 2 ;;
-  *) sed -n '2,9p' "$0"; exit 1 ;;
+  *) sed -n '2,12p' "$0"; exit 1 ;;
 esac

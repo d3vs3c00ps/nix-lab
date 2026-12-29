@@ -17,6 +17,10 @@
           gateway = [ "192.168.64.1" ];
         };
         networking.nameservers = [ "1.1.1.1" "9.9.9.9" ];
+        networking.hosts = {
+          "192.168.64.40" = [ "course-01" ];
+          "192.168.64.41" = [ "course-02" ];
+        };
 
         # lab.sh starts and stops this VM as root, with this key.
         users.users.root.openssh.authorizedKeys.keys = [
