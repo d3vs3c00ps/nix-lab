@@ -2,7 +2,7 @@
 # Lab on Apple Virtualization (vfkit), driven from the Mac. Needs: vfkit, docker.
 # Usage: lab.sh [--regen-secrets] iso | up [host...] | install [--force] <host>
 #        | deploy <host> | start <host> | stop <host> | ip <host> | ssh <host> [cmd] | smoke [host...]
-#        | kubeconfig | destroy <host>
+#        | snapshot <host> [name] | restore <host> [name] | kubeconfig | destroy <host>
 # `up` and `install` never touch a host that already has a lab/state/<host> folder;
 # `install --force` erases it. --regen-secrets works with iso, up and install only.
 # Bash 3.2 compatible (macOS default).
@@ -20,7 +20,7 @@ IMAGE=${LAB_NIX_IMAGE:-nixos/nix:2.35.6}
 VMNET_RUN=${VMNET_RUN:-/opt/homebrew/opt/vmnet-helper/libexec/vmnet-run}
 HOSTS="gitea woodpecker k8s-01 k8s-02 k8s-03"
 # Only started by name: `up` and `smoke` with no host skip them.
-EXTRA_HOSTS="workstation"
+EXTRA_HOSTS="workstation course-01 course-02"
 
 # host -> "mac-suffix ip cpus memMiB diskGiB [gui]"; suffix and IP match modules/lab-hosts.nix.
 spec() {
@@ -31,6 +31,8 @@ spec() {
     k8s-02)     echo "21 192.168.64.21 2 4096 20" ;;
     k8s-03)     echo "22 192.168.64.22 2 4096 20" ;;
     workstation) echo "30 192.168.64.30 4 8192 40 gui" ;;
+    course-01)  echo "40 192.168.64.40 2 3072 20" ;;
+    course-02)  echo "41 192.168.64.41 2 2048 20" ;;
     *) echo "unknown host: $1" >&2; exit 1 ;;
   esac
 }
@@ -206,6 +208,36 @@ cmd_smoke() {
   echo "$fail failed"; return "$fail"
 }
 
+# snapshot <host> [name]: keep a copy of the VM's disk; restore puts it back. The copies
+# are APFS clones: instant, and they take space only for what changes afterwards.
+snapdir() {
+  field "$1" 1 >/dev/null
+  case $2 in ''|*[!A-Za-z0-9._-]*|.*) echo "bad snapshot name: $2" >&2; exit 1 ;; esac
+  echo "$STATE/$1/snapshots/$2"
+}
+cmd_snapshot() {
+  local h=$1 s was=0; s=$(snapdir "$h" "${2:-start}")
+  [ -f "$STATE/$h/disk.raw" ] || { echo "$h has no VM" >&2; exit 1; }
+  [ ! -e "$s" ] || { echo "$h already has a snapshot ${s##*/}: delete $s first" >&2; exit 1; }
+  if running "$h"; then was=1; cmd_stop "$h"; fi
+  mkdir -p "$s.new"
+  cp -c "$STATE/$h/disk.raw" "$STATE/$h/efi" "$s.new/"
+  mv "$s.new" "$s"
+  [ "$was" = 0 ] || cmd_start "$h"
+  echo "saved $h as ${s##*/}"
+}
+cmd_restore() { # loses everything done on the VM since the snapshot
+  local h=$1 s; s=$(snapdir "$h" "${2:-start}")
+  [ -f "$s/disk.raw" ] || { echo "$h has no snapshot ${s##*/}. It has: $(ls "$STATE/$h/snapshots" 2>/dev/null)" >&2; exit 1; }
+  cmd_stop "$h"
+  cp -c "$s/disk.raw" "$STATE/$h/disk.raw.new"
+  cp -c "$s/efi" "$STATE/$h/efi.new"
+  mv "$STATE/$h/disk.raw.new" "$STATE/$h/disk.raw"
+  mv "$STATE/$h/efi.new" "$STATE/$h/efi"
+  cmd_start "$h"
+  echo "$h is back at ${s##*/}"
+}
+
 cmd_destroy() {
   read -r -p "Type the host name to delete its VM and disk: " a
   [ "$a" = "$1" ] || { echo "aborted"; exit 1; }
@@ -218,10 +250,10 @@ c=${1:-}; shift || true
 if [ "$REGEN" = 1 ]; then
   case $c in iso|up|install) ;; *) echo "--regen-secrets works with iso, up and install only" >&2; exit 1 ;; esac
 fi
-case $c in iso|up|install|start|stop|ssh|destroy|smoke|deploy|kubeconfig) ensure_secrets ;; esac
+case $c in iso|up|install|start|stop|ssh|destroy|smoke|deploy|kubeconfig|snapshot|restore) ensure_secrets ;; esac
 case $c in
   iso) cmd_iso ;;
-  install|start|stop|ssh|destroy|up|smoke|deploy|kubeconfig) cmd_"$c" "$@" ;;
+  install|start|stop|ssh|destroy|up|smoke|deploy|kubeconfig|snapshot|restore) cmd_"$c" "$@" ;;
   ip) field "$1" 2 ;;
-  *) sed -n '2,8p' "$0"; exit 1 ;;
+  *) sed -n '2,9p' "$0"; exit 1 ;;
 esac

@@ -26,6 +26,8 @@ tools run in a `nixos/nix` container on the Mac, with a named volume
 | k8s-02 | 192.168.64.21 | 52:54:00:00:00:21 | 2 / 4 GB / 20 GB | Kubernetes worker |
 | k8s-03 | 192.168.64.22 | 52:54:00:00:00:22 | 2 / 4 GB / 20 GB | Kubernetes worker |
 | workstation | 192.168.64.30 | 52:54:00:00:00:30 | 4 / 8 GB / 40 GB | GNOME desktop, user `lab` (password `lab`, autologin) |
+| course-01 | 192.168.64.40 | 52:54:00:00:00:40 | 2 / 3 GB / 20 GB | Practice machine, user `alice` (password `alice`) |
+| course-02 | 192.168.64.41 | 52:54:00:00:00:41 | 2 / 2 GB / 20 GB | The same, for lessons with two machines |
 
 The five servers need about 16 GB of RAM; the workstation needs 8 GB more. `up` and
 `smoke` with no host name skip it (`EXTRA_HOSTS` in `lab.sh`). Disks are sparse
@@ -56,6 +58,17 @@ each other (ARP failed). `lab.sh` starts each VM as
 `vmnet-run -- vfkit ... --device virtio-net,fd=4,mac=<mac>`. All VMs then share
 one vmnet network.
 
+### Practice machines
+
+`mkCourse` in `flake.nix` builds `course-01` and `course-02` without the lab modules.
+At first boot, `modules/course` writes `/etc/nixos`: `configuration.nix` for the
+learner, `lab.nix` with the network and the key `lab.sh` needs. After the first
+`nixos-rebuild switch` on the machine, this repository no longer manages it: do not
+use `lab.sh deploy` on it.
+
+`lab.sh snapshot <host> [name]` and `lab.sh restore <host> [name]` work for every VM.
+A snapshot is an APFS clone of the disk, on the same drive: it is not a backup.
+
 ## Repository layout
 
 ```text
@@ -72,6 +85,7 @@ modules/common.nix      every installed host: flakes, gc, key-only SSH, base too
 modules/lab-hosts.nix   IP plan -> /etc/hosts
 modules/server.nix      headless servers: static IP, public DNS, root SSH by key
 modules/disk-vm.nix     disko layout: GPT, 512M ESP, ext4 root on /dev/vda
+modules/course/         the practice machine; course-01 and -02 use none of the modules above but disk-vm
 hosts/<name>/           one folder per machine
 ```
 

@@ -36,8 +36,21 @@
           { system.configurationRevision = self.rev or self.dirtyRev or null; }
         ];
       };
+
+      # Practice machines for the course: none of the lab's modules, so they are as
+      # plain as a manual install.
+      mkCourse = name: nixpkgs.lib.nixosSystem {
+        modules = [
+          disko.nixosModules.disko
+          ./hosts/${name}
+          { nixpkgs.hostPlatform = nixpkgs.lib.mkDefault "aarch64-linux"; }
+        ];
+      };
     in
     {
+      # The course machine without the VM part, for the containers of d3vs3c00ps/docs.
+      nixosModules.course = import ./modules/course { hostName = "course"; };
+
       nixosConfigurations = {
         gitea = mkHost "gitea";
         woodpecker = mkHost "woodpecker";
@@ -45,6 +58,9 @@
         k8s-02 = mkHost "k8s-02";
         k8s-03 = mkHost "k8s-03";
         workstation = mkHost "workstation";
+
+        course-01 = mkCourse "course-01";
+        course-02 = mkCourse "course-02";
 
         # Boot medium only: not installed, so it skips the common modules.
         installer = nixpkgs.lib.nixosSystem {
