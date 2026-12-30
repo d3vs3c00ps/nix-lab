@@ -14,9 +14,13 @@ every machine. Scripts in `lab/` create, install and update the VMs.
 | woodpecker | 192.168.64.11 | CI |
 | k8s-01 | 192.168.64.20 | Kubernetes control plane |
 | k8s-02, k8s-03 | 192.168.64.21-22 | Kubernetes workers |
+| workstation | 192.168.64.30 | GNOME desktop for tests, opens a vfkit window |
+| course-01, course-02 | 192.168.64.40-41 | Practice machines for the Nix and NixOS course |
 
 Network `192.168.64.0/24`: the Mac and gateway is `.1`, DHCP starts at `.2`.
-All five VMs need about 16 GB of RAM.
+The five servers need about 16 GB of RAM; the workstation needs 8 GB more, so
+`lab.sh up` installs it only when you name it. The same goes for the course machines
+(5 GB for both).
 
 ## Prerequisites
 
@@ -48,5 +52,21 @@ Commit the new `hosts/*/hardware-configuration.nix`, `.sops.yaml` and
 (RUNBOOK, section 0). New files must be `git add`ed, or the flake does not see
 them.
 
+## Practice machines
+
+`course-01` and `course-02` are plain NixOS machines: `/etc/nixos/configuration.nix`,
+a channel, no flakes. Break them, then go back:
+
+```bash
+./lab/lab.sh up course-01              # once
+./lab/lab.sh snapshot course-01        # keep this state (named "start")
+ssh alice@192.168.64.40                # password: alice
+./lab/lab.sh restore course-01         # everything done since is lost
+```
+
 `./lab/lab.sh` also has `deploy`, `start`, `stop`, `ssh`, `destroy` and more.
 Run it without arguments for the list.
+
+## Licence
+
+[MIT](LICENSE)

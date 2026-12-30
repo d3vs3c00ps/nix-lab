@@ -25,8 +25,24 @@ tools run in a `nixos/nix` container on the Mac, with a named volume
 | k8s-01 | 192.168.64.20 | 52:54:00:00:00:20 | 2 / 4 GB / 20 GB | Kubernetes control plane |
 | k8s-02 | 192.168.64.21 | 52:54:00:00:00:21 | 2 / 4 GB / 20 GB | Kubernetes worker |
 | k8s-03 | 192.168.64.22 | 52:54:00:00:00:22 | 2 / 4 GB / 20 GB | Kubernetes worker |
+| workstation | 192.168.64.30 | 52:54:00:00:00:30 | 4 / 8 GB / 40 GB | GNOME desktop, user `lab` (password `lab`, autologin) |
+| course-01 | 192.168.64.40 | 52:54:00:00:00:40 | 2 / 3 GB / 20 GB | Practice machine, user `alice` (password `alice`) |
+| course-02 | 192.168.64.41 | 52:54:00:00:00:41 | 2 / 2 GB / 20 GB | The same, for lessons with two machines |
 
-All five need about 16 GB of RAM.
+The five servers need about 16 GB of RAM; the workstation needs 8 GB more. `up` and
+`smoke` with no host name skip it (`EXTRA_HOSTS` in `lab.sh`). Disks are sparse
+files: they use only what the guest writes. `lab.sh` gives hosts with `gui` in
+`spec()` a vfkit window (virtio-gpu, keyboard, mouse). No KVM inside the
+workstation: Apple allows nested virtualization only on M3 or newer.
+
+VM disks can live on an external APFS drive. Make `lab/state` a link before the
+first install; when the drive is unplugged, `lab.sh` stops with an error:
+
+```bash
+mkdir -p /Volumes/<drive>/nix-lab/state
+ln -s /Volumes/<drive>/nix-lab/state lab/state
+```
+
 Network: one vmnet network, `192.168.64.0/24`. The Mac and gateway is `.1`. DHCP
 leases start at `.2`. The servers have static IPs and fixed MACs. The disk is
 `/dev/vda` (virtio). `modules/server.nix` matches the NIC by type in
@@ -41,6 +57,17 @@ With vfkit's plain `virtio-net,nat`, each VM is isolated: guests could not reach
 each other (ARP failed). `lab.sh` starts each VM as
 `vmnet-run -- vfkit ... --device virtio-net,fd=4,mac=<mac>`. All VMs then share
 one vmnet network.
+
+### Practice machines
+
+`mkCourse` in `flake.nix` builds `course-01` and `course-02` without the lab modules.
+At first boot, `modules/course` writes `/etc/nixos`: `configuration.nix` for the
+learner, `lab.nix` with the network and the key `lab.sh` needs. After the first
+`nixos-rebuild switch` on the machine, this repository no longer manages it: do not
+use `lab.sh deploy` on it.
+
+`lab.sh snapshot <host> [name]` and `lab.sh restore <host> [name]` work for every VM.
+A snapshot is an APFS clone of the disk, on the same drive: it is not a backup.
 
 ## Repository layout
 
@@ -58,6 +85,7 @@ modules/common.nix      every installed host: flakes, gc, key-only SSH, base too
 modules/lab-hosts.nix   IP plan -> /etc/hosts
 modules/server.nix      headless servers: static IP, public DNS, root SSH by key
 modules/disk-vm.nix     disko layout: GPT, 512M ESP, ext4 root on /dev/vda
+modules/course/         the practice machine; course-01 and -02 use none of the modules above but disk-vm
 hosts/<name>/           one folder per machine
 ```
 
@@ -128,6 +156,7 @@ It contains: NixOS minimal installer, aarch64, flakes on, sshd on, root login
 ```bash
 ./lab/lab.sh up gitea                 # install and start; several: up k8s-01 k8s-02 k8s-03
 ./lab/lab.sh install [--force] <host> # one host
+./lab/lab.sh installer [--force] <host> # only an empty VM on the ISO, for nixos-anywhere by hand
 ```
 
 - `up` and `install` **never touch a host that already has a `lab/state/<host>`
@@ -206,7 +235,7 @@ repository.
 ```bash
 git add -A                 # new files must be added, or the flake ignores them
 git commit -m "feat(gitea): ..."
-git push gitea main        # Woodpecker runs 'nix flake check' and builds the five lab hosts
+git push gitea main        # Woodpecker runs 'nix flake check' and builds the five servers
 ./lab/lab.sh deploy gitea  # apply to a running host
 ```
 
@@ -231,7 +260,7 @@ kept. The server needs no compiler and no copy of the repository.
 Needs Nix, so run it in the container (not re-tested on vfkit):
 
 ```bash
-docker run --rm -v "$PWD":/w -w /w nixos/nix \
+docker run --rm -v "$PWD":/w -w /w nixos/nix:2.35.6 \
   nix --extra-experimental-features 'nix-command flakes' flake update
 ```
 
@@ -243,7 +272,8 @@ with an update.
 Woodpecker server and one agent on the same VM. The agent uses the **local**
 backend: pipeline steps are shell commands on that host, so they call `nix`
 directly. Login goes through Gitea (OAuth). `.woodpecker.yaml` runs
-`nix flake check` and builds the five lab hosts.
+`nix flake check` and builds the five servers. The workstation is evaluated only:
+its desktop is too big for this VM.
 
 Secrets (OAuth client, agent secret) are in `secrets/woodpecker.yaml`, encrypted
 with **sops-nix**. The host decrypts them at boot with its SSH host key, into

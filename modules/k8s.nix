@@ -1,7 +1,7 @@
 # Kubernetes with services.kubernetes, Cilium as CNI instead of flannel.
 # Cilium itself is installed with Helm from k8s/cilium-values.yaml; this module
 # prepares the nodes for it.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, inputs, ... }:
 let
   cfg = config.lab.k8s;
   master = "k8s-01.lab.home.arpa";
@@ -15,6 +15,7 @@ in
   config = lib.mkMerge [
     {
       services.kubernetes = {
+        package = inputs.nixpkgs-k8s.legacyPackages.${pkgs.stdenv.hostPlatform.system}.kubernetes;
         roles = [ cfg.role ];
         masterAddress = master;
         apiserverAddress = "https://${master}:6443";

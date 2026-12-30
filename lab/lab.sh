@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Lab on Apple Virtualization (vfkit), driven from the Mac. Needs: vfkit, docker.
 # Usage: lab.sh [--regen-secrets] iso | up [host...] | install [--force] <host>
+#        | installer [--force] <host>
 #        | deploy <host> | start <host> | stop <host> | ip <host> | ssh <host> [cmd] | smoke [host...]
-#        | kubeconfig | destroy <host>
-# `up` and `install` never touch a host that already has a lab/state/<host> folder;
-# `install --force` erases it. --regen-secrets works with iso, up and install only.
+#        | snapshot <host> [name] | restore <host> [name] | kubeconfig | destroy <host>
+# `installer` boots an empty VM on the lab ISO, ready for nixos-anywhere, and prints its
+# address; `install` does the rest too. `up`, `install` and `installer` never touch a host
+# that already has a lab/state/<host> folder; --force erases it.
+# --regen-secrets works with iso, up and install only.
 # Bash 3.2 compatible (macOS default).
 set -euo pipefail
 
@@ -14,14 +17,15 @@ SSHDIR=$ROOT/secrets/ssh
 # LAB_KEY points at an existing key and skips key generation.
 KEY=${LAB_KEY:-$SSHDIR/id_nix_lab}
 SECRETS=${LAB_SECRETS:-$ROOT/secrets}  # gitignored, except woodpecker.yaml
-# shortcut: tag not pinned to a digest, pin it (docker image inspect) before publishing.
-IMAGE=${LAB_NIX_IMAGE:-nixos/nix}
+IMAGE=${LAB_NIX_IMAGE:-nixos/nix:2.35.6}
 # Guests on vfkit's plain NAT cannot reach each other; vmnet-helper puts them on one
 # shared vmnet network (brew tap nirs/vmnet-helper; no root on macOS 26+).
 VMNET_RUN=${VMNET_RUN:-/opt/homebrew/opt/vmnet-helper/libexec/vmnet-run}
 HOSTS="gitea woodpecker k8s-01 k8s-02 k8s-03"
+# Only started by name: `up` and `smoke` with no host skip them.
+EXTRA_HOSTS="workstation course-01 course-02"
 
-# host -> "mac-suffix ip cpus memMiB diskGiB"; suffix and IP match modules/lab-hosts.nix.
+# host -> "mac-suffix ip cpus memMiB diskGiB [gui]"; suffix and IP match modules/lab-hosts.nix.
 spec() {
   case $1 in
     gitea)      echo "10 192.168.64.10 2 2048 20" ;;
@@ -29,6 +33,9 @@ spec() {
     k8s-01)     echo "20 192.168.64.20 2 4096 20" ;;
     k8s-02)     echo "21 192.168.64.21 2 4096 20" ;;
     k8s-03)     echo "22 192.168.64.22 2 4096 20" ;;
+    workstation) echo "30 192.168.64.30 4 8192 40 gui" ;;
+    course-01)  echo "40 192.168.64.40 2 3072 20" ;;
+    course-02)  echo "41 192.168.64.41 2 2048 20" ;;
     *) echo "unknown host: $1" >&2; exit 1 ;;
   esac
 }
@@ -69,7 +76,7 @@ ensure_secrets() {
   # Nix reads only tracked files, so the public key lives in keys/ and the ISO and
   # hosts trust it from there.
   cmp -s "$KEY.pub" "$ROOT/keys/id_nix_lab.pub" || cp "$KEY.pub" "$ROOT/keys/id_nix_lab.pub"
-  { for h in $HOSTS; do
+  { for h in $HOSTS $EXTRA_HOSTS; do
       printf 'Host %s\n  HostName %s\n  User root\n' "$h" "$(field "$h" 2)"
     done
     printf 'Host *\n  IdentityFile %s\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n' "$KEY"
@@ -90,9 +97,12 @@ cmd_start() {
   [ -f "$d/disk.raw" ] || truncate -s "$(field "$h" 5)G" "$d/disk.raw"
   local iso=()
   [ "$boot" = iso ] && iso=(--device "usb-mass-storage,path=$ROOT/lab/lab.iso,readonly")
+  local gui=()
+  [ "$(field "$h" 6)" = gui ] && gui=(--gui --device "virtio-gpu,width=1920,height=1080"
+    --device "virtio-input,keyboard" --device "virtio-input,pointing")
   nohup "$VMNET_RUN" -- vfkit --cpus "$(field "$h" 3)" --memory "$(field "$h" 4)" \
     --bootloader "efi,variable-store=$d/efi,create" \
-    ${iso[@]+"${iso[@]}"} \
+    ${iso[@]+"${iso[@]}"} ${gui[@]+"${gui[@]}"} \
     --device "virtio-blk,path=$d/disk.raw" \
     --device "virtio-net,fd=4,mac=$(mac "$h")" \
     --device "virtio-serial,logFilePath=$d/console.log" >"$d/vfkit.log" 2>&1 &
@@ -116,12 +126,12 @@ cmd_stop() {
   rm -f "$(pidfile "$h")"
 }
 
-cmd_install() { # erases the host's virtual disk, never a real one
+cmd_installer() { # erases the host's virtual disk, never a real one
   local force=0
   [ "${1:-}" = --force ] && { force=1; shift; }
   local h=$1 ip
   if [ -d "$STATE/$h" ] && [ "$force" = 0 ]; then
-    echo "$h already has a VM. Use: lab.sh install --force $h (erases it)" >&2; exit 1
+    echo "$h already has a VM. Add --force to erase it" >&2; exit 1
   fi
   cmd_iso
   cmd_stop "$h"; rm -rf "${STATE:?}/$h"
@@ -130,6 +140,13 @@ cmd_install() { # erases the host's virtual disk, never a real one
   for _ in $(seq 1 60); do ip=$(lease_ip "$h"); [ -n "$ip" ] && break; sleep 2; done
   [ -n "${ip:-}" ] || { echo "no DHCP lease for $h" >&2; exit 1; }
   wait_ssh "$ip"
+  echo "$h runs the installer at $ip"
+}
+
+cmd_install() {
+  local h=${!#} ip
+  cmd_installer "$@"
+  ip=$(lease_ip "$h")
   local extra="" mnt=()
   # Pre-generated host key (sops decrypts with it at first boot), only if you made one.
   if [ -d "$SECRETS/$h" ]; then extra="--extra-files /secrets --chown /etc/ssh 0:0"; mnt=(-v "$SECRETS/$h":/secrets:ro); fi
@@ -194,11 +211,41 @@ cmd_smoke() {
     chk "$h: hostname"    test "$(sshh "$ip" hostname)" = "$h"
     chk "$h: systemd ok"  sshh "$ip" 'systemctl is-system-running --wait | grep -qx running'
     chk "$h: dns"         sshh "$ip" 'getent hosts cache.nixos.org'
-    for other in $HOSTS; do
+    for other in $HOSTS $EXTRA_HOSTS; do
       [ "$other" = "$h" ] || ! running "$other" || chk "$h -> $other: ping" sshh "$ip" "ping -c1 -W2 $(field "$other" 2)"
     done
   done
   echo "$fail failed"; return "$fail"
+}
+
+# snapshot <host> [name]: keep a copy of the VM's disk; restore puts it back. The copies
+# are APFS clones: instant, and they take space only for what changes afterwards.
+snapdir() {
+  field "$1" 1 >/dev/null
+  case $2 in ''|*[!A-Za-z0-9._-]*|.*) echo "bad snapshot name: $2" >&2; exit 1 ;; esac
+  echo "$STATE/$1/snapshots/$2"
+}
+cmd_snapshot() {
+  local h=$1 s was=0; s=$(snapdir "$h" "${2:-start}")
+  [ -f "$STATE/$h/disk.raw" ] || { echo "$h has no VM" >&2; exit 1; }
+  [ ! -e "$s" ] || { echo "$h already has a snapshot ${s##*/}: delete $s first" >&2; exit 1; }
+  if running "$h"; then was=1; cmd_stop "$h"; fi
+  mkdir -p "$s.new"
+  cp -c "$STATE/$h/disk.raw" "$STATE/$h/efi" "$s.new/"
+  mv "$s.new" "$s"
+  [ "$was" = 0 ] || cmd_start "$h"
+  echo "saved $h as ${s##*/}"
+}
+cmd_restore() { # loses everything done on the VM since the snapshot
+  local h=$1 s; s=$(snapdir "$h" "${2:-start}")
+  [ -f "$s/disk.raw" ] || { echo "$h has no snapshot ${s##*/}. It has: $(ls "$STATE/$h/snapshots" 2>/dev/null)" >&2; exit 1; }
+  cmd_stop "$h"
+  cp -c "$s/disk.raw" "$STATE/$h/disk.raw.new"
+  cp -c "$s/efi" "$STATE/$h/efi.new"
+  mv "$STATE/$h/disk.raw.new" "$STATE/$h/disk.raw"
+  mv "$STATE/$h/efi.new" "$STATE/$h/efi"
+  cmd_start "$h"
+  echo "$h is back at ${s##*/}"
 }
 
 cmd_destroy() {
@@ -213,10 +260,10 @@ c=${1:-}; shift || true
 if [ "$REGEN" = 1 ]; then
   case $c in iso|up|install) ;; *) echo "--regen-secrets works with iso, up and install only" >&2; exit 1 ;; esac
 fi
-case $c in iso|up|install|start|stop|ssh|destroy|smoke|deploy|kubeconfig) ensure_secrets ;; esac
+case $c in iso|up|install|installer|start|stop|ssh|destroy|smoke|deploy|kubeconfig|snapshot|restore) ensure_secrets ;; esac
 case $c in
   iso) cmd_iso ;;
-  install|start|stop|ssh|destroy|up|smoke|deploy|kubeconfig) cmd_"$c" "$@" ;;
+  install|installer|start|stop|ssh|destroy|up|smoke|deploy|kubeconfig|snapshot|restore) cmd_"$c" "$@" ;;
   ip) field "$1" 2 ;;
-  *) sed -n '2,8p' "$0"; exit 1 ;;
+  *) sed -n '2,12p' "$0"; exit 1 ;;
 esac

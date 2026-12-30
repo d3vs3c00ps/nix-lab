@@ -1,7 +1,8 @@
 result
 result-*
 *.iso
-lab/state/
+# No trailing slash: it can be a link to another disk.
+lab/state
 .DS_Store
 # Lab secrets (keys, passwords): only the encrypted woodpecker.yaml is tracked.
 secrets/*

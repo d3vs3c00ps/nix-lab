@@ -11,7 +11,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SECRETS=${LAB_SECRETS:-$ROOT/secrets}  # gitignored, except woodpecker.yaml
-IMAGE=${LAB_NIX_IMAGE:-nixos/nix}
+IMAGE=${LAB_NIX_IMAGE:-nixos/nix:2.35.6}
 GITEA=192.168.64.10
 USER_NAME=lab_admin # must match WOODPECKER_ADMIN in hosts/woodpecker/default.nix
 REDIRECT=http://woodpecker.lab.home.arpa:8000/authorize
